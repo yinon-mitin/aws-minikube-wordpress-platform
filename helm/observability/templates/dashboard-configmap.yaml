@@ -1,0 +1,13 @@
+{{- if .Values.dashboard.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wordpress-platform-dashboard
+  labels:
+    {{ .Values.dashboard.label }}: {{ .Values.dashboard.labelValue | quote }}
+    app.kubernetes.io/name: platform-observability
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+data:
+  wordpress-platform.json: |-
+{{ .Files.Get "dashboards/wordpress-platform.json" | indent 4 }}
+{{- end }}

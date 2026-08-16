@@ -1,0 +1,22 @@
+aws_region = "us-east-1"
+owner      = "replace-with-owner-tag-value"
+project_name = "aws-minikube-wordpress"
+environment  = "development"
+
+# Use the public IPv4 address of the workstation running this project.
+allowed_cidr = "203.0.113.10/32"
+
+# The Key Pair must already exist in aws_region.
+key_name = "replace-with-existing-key-pair-name"
+
+# Optional: use an existing EC2 instance profile when IAM creation is restricted.
+# It must permit ECR authorization plus image push and pull operations.
+# existing_instance_profile_name = "existing-ec2-ecr-profile"
+
+# t3.large is the minimum practical size for the complete monitoring stack.
+instance_type    = "t3.large"
+root_volume_size = 40
+
+wordpress_repository_name = "platform-wordpress"
+mariadb_repository_name   = "platform-mariadb"
+ecr_force_delete          = true

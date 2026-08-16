@@ -1,0 +1,15 @@
+[Unit]
+Description=Expose the Minikube NGINX ingress controller on EC2 port 8080
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ platform_user }}
+Environment=HOME=/home/{{ platform_user }}
+ExecStart=/usr/local/bin/kubectl --kubeconfig=/home/{{ platform_user }}/.kube/config --namespace=ingress-nginx port-forward --address=0.0.0.0 service/ingress-nginx-controller 8080:80
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

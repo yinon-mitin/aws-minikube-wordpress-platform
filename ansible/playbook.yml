@@ -1,0 +1,270 @@
+---
+- name: Bootstrap the AWS Minikube platform
+  hosts: minikube
+  become: true
+  gather_facts: true
+
+  vars:
+    platform_root: /opt/aws-minikube-wordpress
+    platform_config_dir: /etc/aws-minikube-wordpress
+    platform_user: ubuntu
+    # Minikube v1.34.0 supports Kubernetes up to v1.31.1. Keep kubectl and the
+    # cluster on the same supported patch release.
+    kubernetes_version: v1.31.1
+    minikube_version: v1.34.0
+    helm_version: v3.16.3
+    minikube_cpus: 2
+    minikube_memory_mb: 6500
+    minikube_disk_size: 30g
+    deploy_stack: true
+
+  pre_tasks:
+    - name: Validate required deployment variables
+      ansible.builtin.assert:
+        that:
+          - aws_region is defined
+          - wordpress_ecr is defined
+          - mariadb_ecr is defined
+          - ecr_registry is defined
+        fail_msg: "aws_region, wordpress_ecr, mariadb_ecr, and ecr_registry are required."
+
+  tasks:
+    - name: Install base packages
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - conntrack
+          - curl
+          - docker.io
+          - git
+          - jq
+          - openssl
+          - socat
+          - unzip
+        state: present
+        update_cache: true
+
+    - name: Enable Docker
+      ansible.builtin.systemd:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Add the platform user to the Docker group
+      ansible.builtin.user:
+        name: "{{ platform_user }}"
+        groups: docker
+        append: true
+
+    - name: Check whether AWS CLI v2 is installed
+      ansible.builtin.command: /usr/local/bin/aws --version
+      register: aws_cli_check
+      changed_when: false
+      failed_when: false
+
+    - name: Download AWS CLI v2
+      ansible.builtin.get_url:
+        url: https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
+        dest: /tmp/awscliv2.zip
+        mode: "0644"
+      when: aws_cli_check.rc != 0
+
+    - name: Extract AWS CLI v2
+      ansible.builtin.unarchive:
+        src: /tmp/awscliv2.zip
+        dest: /tmp
+        remote_src: true
+      when: aws_cli_check.rc != 0
+
+    - name: Install AWS CLI v2
+      ansible.builtin.command: /tmp/aws/install --update
+      when: aws_cli_check.rc != 0
+
+    - name: Install kubectl
+      ansible.builtin.get_url:
+        url: "https://dl.k8s.io/release/{{ kubernetes_version }}/bin/linux/amd64/kubectl"
+        dest: /usr/local/bin/kubectl
+        mode: "0755"
+
+    - name: Install Minikube
+      ansible.builtin.get_url:
+        url: "https://storage.googleapis.com/minikube/releases/{{ minikube_version }}/minikube-linux-amd64"
+        dest: /usr/local/bin/minikube
+        mode: "0755"
+
+    - name: Download Helm
+      ansible.builtin.get_url:
+        url: "https://get.helm.sh/helm-{{ helm_version }}-linux-amd64.tar.gz"
+        dest: "/tmp/helm-{{ helm_version }}-linux-amd64.tar.gz"
+        mode: "0644"
+
+    - name: Extract Helm
+      ansible.builtin.unarchive:
+        src: "/tmp/helm-{{ helm_version }}-linux-amd64.tar.gz"
+        dest: /tmp
+        remote_src: true
+
+    - name: Install Helm
+      ansible.builtin.copy:
+        src: /tmp/linux-amd64/helm
+        dest: /usr/local/bin/helm
+        remote_src: true
+        mode: "0755"
+
+    - name: Configure kernel limits for the monitoring stack
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/99-aws-minikube-wordpress.conf
+        mode: "0644"
+        content: |
+          fs.inotify.max_user_instances=8192
+          fs.inotify.max_user_watches=524288
+          vm.max_map_count=262144
+      notify: Reload sysctl settings
+
+    - name: Create platform directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ platform_user }}"
+        group: "{{ platform_user }}"
+        mode: "0755"
+      loop:
+        - "{{ platform_root }}"
+        - "{{ platform_root }}/helm"
+        - "{{ platform_root }}/monitoring"
+        - "{{ platform_root }}/scripts"
+        - "/home/{{ platform_user }}/.config/aws-minikube-wordpress"
+
+    - name: Create the root-owned configuration directory
+      ansible.builtin.file:
+        path: "{{ platform_config_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Write non-secret platform configuration
+      ansible.builtin.template:
+        src: platform-environment.j2
+        dest: "{{ platform_config_dir }}/environment"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Copy Helm charts
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../helm/"
+        dest: "{{ platform_root }}/helm/"
+        owner: "{{ platform_user }}"
+        group: "{{ platform_user }}"
+        mode: preserve
+
+    - name: Copy monitoring configuration
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../monitoring/"
+        dest: "{{ platform_root }}/monitoring/"
+        owner: "{{ platform_user }}"
+        group: "{{ platform_user }}"
+        mode: preserve
+
+    - name: Copy remote automation scripts
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../scripts/remote/"
+        dest: "{{ platform_root }}/scripts/"
+        owner: "{{ platform_user }}"
+        group: "{{ platform_user }}"
+        mode: "0755"
+
+    - name: Install systemd units
+      ansible.builtin.template:
+        src: "{{ item.source }}"
+        dest: "/etc/systemd/system/{{ item.destination }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - source: ecr-secret-refresh.service.j2
+          destination: ecr-secret-refresh.service
+        - source: ecr-secret-refresh.timer.j2
+          destination: ecr-secret-refresh.timer
+        - source: wordpress-ingress-forward.service.j2
+          destination: wordpress-ingress-forward.service
+        - source: grafana-forward.service.j2
+          destination: grafana-forward.service
+      notify: Reload systemd
+
+    - name: Apply pending host configuration handlers
+      ansible.builtin.meta: flush_handlers
+
+    - name: Check Minikube status
+      become: true
+      become_user: "{{ platform_user }}"
+      ansible.builtin.command: minikube status
+      environment:
+        HOME: "/home/{{ platform_user }}"
+      register: minikube_status
+      changed_when: false
+      failed_when: false
+
+    - name: Start Minikube with the Docker driver
+      become: true
+      become_user: "{{ platform_user }}"
+      ansible.builtin.command:
+        argv:
+          - minikube
+          - start
+          - --driver=docker
+          - "--kubernetes-version={{ kubernetes_version }}"
+          - "--cpus={{ minikube_cpus }}"
+          - "--memory={{ minikube_memory_mb }}"
+          - "--disk-size={{ minikube_disk_size }}"
+      environment:
+        HOME: "/home/{{ platform_user }}"
+      when: minikube_status.rc != 0
+
+    - name: Enable Minikube storage and metrics addons
+      become: true
+      become_user: "{{ platform_user }}"
+      ansible.builtin.command: "minikube addons enable {{ item }}"
+      environment:
+        HOME: "/home/{{ platform_user }}"
+      loop:
+        - default-storageclass
+        - storage-provisioner
+        - metrics-server
+      register: addon_result
+      changed_when: "'was successfully enabled' in addon_result.stdout"
+
+    - name: Deploy the Kubernetes platform stack
+      become: true
+      become_user: "{{ platform_user }}"
+      ansible.builtin.command: "{{ platform_root }}/scripts/deploy-stack.sh"
+      environment:
+        HOME: "/home/{{ platform_user }}"
+      when: deploy_stack | bool
+
+    - name: Enable the ECR token refresh timer
+      ansible.builtin.systemd:
+        name: ecr-secret-refresh.timer
+        state: started
+        enabled: true
+        daemon_reload: true
+
+    - name: Start external access bridges
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: restarted
+        enabled: true
+        daemon_reload: true
+      loop:
+        - wordpress-ingress-forward.service
+        - grafana-forward.service
+      when: deploy_stack | bool
+
+  handlers:
+    - name: Reload sysctl settings
+      ansible.builtin.command: sysctl --system
+
+    - name: Reload systemd
+      ansible.builtin.systemd:
+        daemon_reload: true

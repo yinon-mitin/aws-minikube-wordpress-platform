@@ -1,0 +1,15 @@
+[Unit]
+Description=Expose Grafana on EC2 port 3000
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ platform_user }}
+Environment=HOME=/home/{{ platform_user }}
+ExecStart=/usr/local/bin/kubectl --kubeconfig=/home/{{ platform_user }}/.kube/config --namespace=monitoring port-forward --address=0.0.0.0 service/kube-prometheus-stack-grafana 3000:80
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

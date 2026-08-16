@@ -1,0 +1,41 @@
+*_automated_solution.md
+*.tfvars
+*.tfvars.json
+
+# Terraform working data and local state
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfplan
+.terraform.tfstate.lock.info
+crash.log
+crash.*.log
+
+# Generated Ansible inventory and retry data
+ansible/inventory.ini
+*.retry
+
+# Local credentials and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+id_rsa
+id_ed25519
+kubeconfig
+*.kubeconfig
+secrets.env
+.aws/
+
+# Python and editor artifacts
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.DS_Store
+.idea/
+.vscode/

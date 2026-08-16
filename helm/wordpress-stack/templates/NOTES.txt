@@ -1,0 +1,5 @@
+WordPress is available through the NGINX ingress with this host header:
+
+  {{ .Values.ingress.host }}
+
+The automation exposes the controller on the EC2 host's TCP port 8080.

@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["wordpress", "database", "credentials"],
+  "properties": {
+    "wordpress": {
+      "type": "object",
+      "required": ["replicaCount", "image"],
+      "properties": {
+        "replicaCount": {"type": "integer", "minimum": 2},
+        "image": {
+          "type": "object",
+          "required": ["repository", "tag"],
+          "properties": {
+            "repository": {"type": "string", "minLength": 1},
+            "tag": {"type": "string", "minLength": 1}
+          }
+        }
+      }
+    },
+    "database": {
+      "type": "object",
+      "required": ["image"],
+      "properties": {
+        "image": {
+          "type": "object",
+          "required": ["repository", "tag"],
+          "properties": {
+            "repository": {"type": "string", "minLength": 1},
+            "tag": {"type": "string", "minLength": 1}
+          }
+        }
+      }
+    },
+    "credentials": {
+      "type": "object",
+      "required": ["database", "username", "password", "rootPassword"],
+      "properties": {
+        "database": {"type": "string", "minLength": 1},
+        "username": {"type": "string", "minLength": 1},
+        "password": {"type": "string", "minLength": 16},
+        "rootPassword": {"type": "string", "minLength": 16}
+      }
+    }
+  }
+}
